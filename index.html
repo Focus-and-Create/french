@@ -7,15 +7,27 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+  <!-- 드로어 배경 오버레이 -->
+  <div id="nav-overlay" class="nav-overlay"></div>
+
+  <!-- 왼쪽 슬라이드 내비 드로어 -->
+  <nav id="nav-drawer" class="nav-drawer" aria-label="주차 선택"></nav>
+
   <div class="app">
     <header class="app-header">
-      <h1>프랑스어 문제집</h1>
-      <p id="phase-title"></p>
+      <div class="header-top">
+        <button id="nav-toggle" class="nav-toggle" aria-label="메뉴 열기">
+          <span></span><span></span><span></span>
+        </button>
+        <div class="header-titles">
+          <h1>프랑스어 문제집</h1>
+          <p id="phase-title"></p>
+        </div>
+      </div>
       <div id="auth-area" class="auth-area"></div>
       <p id="storage-status" class="storage-status"></p>
     </header>
 
-    <nav id="nav" class="nav" aria-label="주차 선택"></nav>
     <main id="main"></main>
   </div>
 
@@ -24,15 +36,12 @@
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
 
-  <!-- 앱 스크립트 -->
   <script src="firebase-config.js"></script>
   <script src="data.js"></script>
+  <script src="concepts.js"></script>
   <script src="grading.js"></script>
   <script src="storage.js"></script>
-  <script>
-    // Firebase 설정이 완료된 후 초기화
-    window.ProgressStore._init();
-  </script>
+  <script>window.ProgressStore._init();</script>
   <script src="app.js"></script>
 </body>
 </html>
