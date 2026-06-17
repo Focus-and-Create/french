@@ -496,6 +496,7 @@
   /* ----------------------------- 내비 (드로어) ----------------------------- */
 
   function renderNav() {
+    if (!navDrawerEl) return;
     navDrawerEl.innerHTML = "";
 
     // 닫기 버튼
@@ -601,8 +602,8 @@
     rerenderCurrentView();
 
     // 드로어 토글
-    navToggleEl.addEventListener("click", openNav);
-    navOverlayEl.addEventListener("click", closeNav);
+    if (navToggleEl) navToggleEl.addEventListener("click", openNav);
+    if (navOverlayEl) navOverlayEl.addEventListener("click", closeNav);
 
     // Firebase 동기화 완료 후
     window.ProgressStore._onSyncComplete = function () {
