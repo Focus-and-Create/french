@@ -1,6 +1,6 @@
 /*
  * app.js — UI 렌더링·이벤트 처리.
- * 의존: window.QUIZ_DATA, window.Grading, window.ProgressStore
+ * 의존: window.QUIZ_DATA, window.QUIZ_CONCEPTS, window.Grading, window.ProgressStore
  */
 
 (function () {
@@ -10,15 +10,28 @@
 
   var progress = window.ProgressStore.load();
   var currentView = { type: "week", weekIndex: 0 };
-  // session: { type:"session", questions:[], currentIdx:0, results:[] }
 
   /* --------------------------- DOM 참조 --------------------------- */
 
-  var navEl        = document.getElementById("nav");
+  var navDrawerEl  = document.getElementById("nav-drawer");
+  var navOverlayEl = document.getElementById("nav-overlay");
+  var navToggleEl  = document.getElementById("nav-toggle");
   var mainEl       = document.getElementById("main");
   var phaseTitleEl = document.getElementById("phase-title");
   var statusEl     = document.getElementById("storage-status");
   var authEl       = document.getElementById("auth-area");
+
+  /* ------------------------ 드로어 개폐 ------------------------- */
+
+  function openNav() {
+    navDrawerEl.classList.add("is-open");
+    navOverlayEl.classList.add("is-open");
+  }
+
+  function closeNav() {
+    navDrawerEl.classList.remove("is-open");
+    navOverlayEl.classList.remove("is-open");
+  }
 
   /* --------------------------- 유틸 --------------------------- */
 
@@ -75,9 +88,21 @@
     if (!ok) renderStorageStatus();
   }
 
-  /* ------------------- 오답 정보 박스 (복습 뷰용) ------------------- */
+  /* ------------- 배지 제자리 업데이트 (DOM 재구축 없이) ------------- */
 
-  // 오답 복습 뷰에서 카드 상단에 이전 오답·정답·설명을 즉시 표시
+  function updateBadgeInPlace(qid, status) {
+    var card = mainEl.querySelector('[data-qid="' + qid + '"]');
+    if (!card) return;
+    var head = card.querySelector(".card-head");
+    var old = head.querySelector(".result-badge");
+    if (old) head.removeChild(old);
+    var label = status === "correct" ? "정답" : "오답";
+    var badge = makeEl("span", "result-badge is-" + status, label);
+    head.appendChild(badge);
+  }
+
+  /* ------------------- 오답 복습 즉시 표시 박스 ------------------- */
+
   function renderWrongSummary(q) {
     var prev = progress[q.id];
     if (!prev || prev.status !== "wrong") return null;
@@ -92,10 +117,39 @@
     row.appendChild(makeEl("span", "wrong-correct", answerText));
     box.appendChild(row);
 
-    if (q.explain) {
-      box.appendChild(makeEl("p", "wrong-explain", q.explain));
-    }
+    if (q.explain) box.appendChild(makeEl("p", "wrong-explain", q.explain));
     return box;
+  }
+
+  /* ---------------------- 개념 정리 섹션 렌더 ---------------------- */
+
+  function renderConceptSection(concepts) {
+    var section = makeEl("div", "concept-section");
+
+    var toggle = makeEl("button", "concept-toggle");
+    toggle.appendChild(makeEl("span", "", "개념 정리"));
+    var icon = makeEl("span", "concept-icon", "▼");
+    toggle.appendChild(icon);
+
+    var body = makeEl("div", "concept-body is-hidden");
+
+    concepts.forEach(function (c) {
+      var card = makeEl("div", "concept-card");
+      card.appendChild(makeEl("h3", "concept-title", c.title));
+      c.body.split("\n").forEach(function (line) {
+        card.appendChild(makeEl("p", "concept-line", line));
+      });
+      body.appendChild(card);
+    });
+
+    toggle.addEventListener("click", function () {
+      var hidden = body.classList.toggle("is-hidden");
+      icon.textContent = hidden ? "▼" : "▲";
+    });
+
+    section.appendChild(toggle);
+    section.appendChild(body);
+    return section;
   }
 
   /* ------------------------- 문제 카드 렌더 ------------------------ */
@@ -103,6 +157,7 @@
   function renderQuestionCard(q, opts) {
     var isReview = opts && opts.isReview;
     var card = makeEl("section", "card");
+    card.dataset.qid = q.id; // 배지 제자리 업데이트용
 
     // 헤더
     var head = makeEl("div", "card-head");
@@ -123,10 +178,8 @@
       if (summary) card.appendChild(summary);
     }
 
-    // 지문
     card.appendChild(makeEl("p", "prompt", q.prompt));
 
-    // 입력 + 피드백
     var inputWrap = makeEl("div", "input-wrap");
     var feedback  = makeEl("div", "feedback");
 
@@ -210,15 +263,16 @@
       showFeedback(feedback, "wrong", "오답입니다. 정답: " + answerText, q.explain);
     }
 
-    // 세션 모드면 결과 기록 (뷰는 재렌더 안 함)
+    // 세션 모드: 진행바만 업데이트 (피드백 DOM 보존)
     if (currentView.type === "session") {
-      var idx = currentView.currentIdx;
-      currentView.results[idx] = res.correct;
+      currentView.results[currentView.currentIdx] = res.correct;
       renderSessionProgress();
       return;
     }
 
-    rerenderCurrentView({ preserveScrollTo: q.id });
+    // 배지만 제자리 업데이트 — DOM 재구축 없음 → 피드백 유지
+    updateBadgeInPlace(q.id, res.correct ? "correct" : "wrong");
+    renderNav();
   }
 
   function showFeedback(feedback, kind, message, explain) {
@@ -231,21 +285,16 @@
   /* ====================== 세션 모드 ====================== */
 
   function openSessionPicker() {
-    // 배경 오버레이 생성
     var overlay = makeEl("div", "session-overlay");
     var box = makeEl("div", "session-box");
 
     box.appendChild(makeEl("h2", "session-title", "퀵 세션"));
     box.appendChild(makeEl("p", "session-sub", "문제 수와 범위를 선택하세요."));
 
-    // 문제 수 선택
-    var countLabel = makeEl("p", "session-section-label", "문제 수");
-    box.appendChild(countLabel);
-
+    box.appendChild(makeEl("p", "session-section-label", "문제 수"));
     var countWrap = makeEl("div", "session-options");
-    var counts = [10, 15, 20];
     var selectedCount = { value: 10 };
-    counts.forEach(function (n) {
+    [10, 15, 20].forEach(function (n) {
       var btn = makeEl("button", "session-opt" + (n === 10 ? " is-selected" : ""), n + "문제");
       btn.addEventListener("click", function () {
         countWrap.querySelectorAll(".session-opt").forEach(function (b) { b.classList.remove("is-selected"); });
@@ -256,17 +305,10 @@
     });
     box.appendChild(countWrap);
 
-    // 범위 선택
-    var srcLabel = makeEl("p", "session-section-label", "출제 범위");
-    box.appendChild(srcLabel);
-
+    box.appendChild(makeEl("p", "session-section-label", "출제 범위"));
     var srcWrap = makeEl("div", "session-options");
-    var sources = [
-      { key: "all",   label: "전체" },
-      { key: "wrong", label: "오답 우선" }
-    ];
     var selectedSrc = { value: "all" };
-    sources.forEach(function (src, i) {
+    [{ key:"all", label:"전체" }, { key:"wrong", label:"오답 우선" }].forEach(function (src, i) {
       var btn = makeEl("button", "session-opt" + (i === 0 ? " is-selected" : ""), src.label);
       btn.addEventListener("click", function () {
         srcWrap.querySelectorAll(".session-opt").forEach(function (b) { b.classList.remove("is-selected"); });
@@ -277,18 +319,14 @@
     });
     box.appendChild(srcWrap);
 
-    // 시작·취소 버튼
     var actions = makeEl("div", "session-actions");
-
     var cancelBtn = makeEl("button", "session-cancel", "취소");
     cancelBtn.addEventListener("click", function () { document.body.removeChild(overlay); });
-
     var startBtn = makeEl("button", "session-start", "시작");
     startBtn.addEventListener("click", function () {
       document.body.removeChild(overlay);
       startSession(selectedCount.value, selectedSrc.value);
     });
-
     actions.appendChild(cancelBtn);
     actions.appendChild(startBtn);
     box.appendChild(actions);
@@ -302,14 +340,12 @@
     if (source === "wrong") {
       var wrong = getWrongQuestions();
       var rest  = getAllQuestions().filter(function (q) {
-        var p = progress[q.id];
-        return !p || p.status !== "wrong";
+        var p = progress[q.id]; return !p || p.status !== "wrong";
       });
       pool = wrong.concat(shuffle(rest));
     } else {
       pool = shuffle(getAllQuestions());
     }
-
     var questions = pool.slice(0, Math.min(count, pool.length));
     currentView = { type: "session", questions: questions, currentIdx: 0, results: [] };
     renderSessionView();
@@ -318,43 +354,38 @@
   }
 
   function renderSessionProgress() {
-    var progBar = document.getElementById("session-progress-fill");
-    var progText = document.getElementById("session-progress-text");
-    if (!progBar || !progText) return;
+    var fill = document.getElementById("session-progress-fill");
+    var text = document.getElementById("session-progress-text");
+    if (!fill || !text) return;
     var total = currentView.questions.length;
     var done  = currentView.results.filter(function (r) { return r !== undefined; }).length;
-    progBar.style.width = (done / total * 100) + "%";
-    progText.textContent = done + " / " + total;
+    fill.style.width = (done / total * 100) + "%";
+    text.textContent = done + " / " + total;
   }
 
   function renderSessionView() {
     mainEl.innerHTML = "";
-
-    var q   = currentView.questions[currentView.currentIdx];
-    var idx = currentView.currentIdx;
+    var q     = currentView.questions[currentView.currentIdx];
+    var idx   = currentView.currentIdx;
     var total = currentView.questions.length;
 
     // 진행 바
     var progWrap = makeEl("div", "session-prog-wrap");
     var progBar  = makeEl("div", "session-prog-bar");
-    var progFill = makeEl("div", "session-prog-fill");
-    progFill.id = "session-progress-fill";
+    var fill     = makeEl("div", "session-prog-fill");
+    fill.id = "session-progress-fill";
     var done = currentView.results.filter(function (r) { return r !== undefined; }).length;
-    progFill.style.width = (done / total * 100) + "%";
-    progBar.appendChild(progFill);
+    fill.style.width = (done / total * 100) + "%";
+    progBar.appendChild(fill);
     progWrap.appendChild(progBar);
-
-    var progText = makeEl("span", "session-prog-text", done + " / " + total);
-    progText.id = "session-progress-text";
-    progWrap.appendChild(progText);
+    var txt = makeEl("span", "session-prog-text", done + " / " + total);
+    txt.id = "session-progress-text";
+    progWrap.appendChild(txt);
     mainEl.appendChild(progWrap);
 
-    // 현재 문제 카드
     mainEl.appendChild(renderQuestionCard(q, {}));
 
-    // 이전/다음 버튼
     var nav = makeEl("div", "session-nav");
-
     if (idx > 0) {
       var prevBtn = makeEl("button", "session-nav-btn", "← 이전");
       prevBtn.addEventListener("click", function () {
@@ -364,7 +395,6 @@
       });
       nav.appendChild(prevBtn);
     }
-
     if (idx < total - 1) {
       var nextBtn = makeEl("button", "session-nav-btn session-nav-next", "다음 →");
       nextBtn.addEventListener("click", function () {
@@ -374,20 +404,18 @@
       });
       nav.appendChild(nextBtn);
     } else {
-      var finishBtn = makeEl("button", "session-nav-btn session-nav-finish", "결과 보기");
-      finishBtn.addEventListener("click", renderSessionResult);
-      nav.appendChild(finishBtn);
+      var finBtn = makeEl("button", "session-nav-btn session-nav-finish", "결과 보기");
+      finBtn.addEventListener("click", renderSessionResult);
+      nav.appendChild(finBtn);
     }
-
     mainEl.appendChild(nav);
   }
 
   function renderSessionResult() {
     mainEl.innerHTML = "";
-
-    var results = currentView.results;
-    var total   = currentView.questions.length;
-    var correct = results.filter(function (r) { return r === true; }).length;
+    var results  = currentView.results;
+    var total    = currentView.questions.length;
+    var correct  = results.filter(function (r) { return r === true; }).length;
     var answered = results.filter(function (r) { return r !== undefined; }).length;
 
     var header = makeEl("div", "view-header");
@@ -396,7 +424,6 @@
     header.appendChild(makeEl("p", "view-score", "정답 " + correct + " / " + answered));
     mainEl.appendChild(header);
 
-    // 문제별 결과 목록
     currentView.questions.forEach(function (q, i) {
       var r = results[i];
       if (r === undefined) return;
@@ -406,12 +433,9 @@
       mainEl.appendChild(row);
     });
 
-    // 다시 시작 버튼
     var again = makeEl("button", "check-btn session-again", "다시 세션 시작");
     again.style.marginTop = "20px";
-    again.addEventListener("click", function () {
-      openSessionPicker();
-    });
+    again.addEventListener("click", openSessionPicker);
     mainEl.appendChild(again);
   }
 
@@ -427,6 +451,12 @@
     var correct = countWeekCorrect(week);
     header.appendChild(makeEl("p", "view-score", "정답 " + correct + " / " + week.questions.length));
     mainEl.appendChild(header);
+
+    // 개념 정리 섹션
+    var concepts = window.QUIZ_CONCEPTS && window.QUIZ_CONCEPTS[week.id];
+    if (concepts && concepts.length > 0) {
+      mainEl.appendChild(renderConceptSection(concepts));
+    }
 
     week.questions.forEach(function (q) {
       mainEl.appendChild(renderQuestionCard(q, {}));
@@ -447,13 +477,12 @@
       mainEl.appendChild(makeEl("p", "empty-state", "오답이 없습니다. 문제를 풀면 틀린 문제가 여기에 모입니다."));
       return;
     }
-
     wrong.forEach(function (q) {
       mainEl.appendChild(renderQuestionCard(q, { isReview: true }));
     });
   }
 
-  function rerenderCurrentView(opts) {
+  function rerenderCurrentView() {
     if (currentView.type === "review") {
       renderReviewView();
     } else if (currentView.type === "session") {
@@ -462,16 +491,21 @@
       renderWeekView(currentView.weekIndex);
     }
     renderNav();
-    if (opts && opts.preserveScrollTo) {
-      // 스크롤 보정은 단순히 상단 유지
-    }
   }
 
-  /* ----------------------------- 내비 ----------------------------- */
+  /* ----------------------------- 내비 (드로어) ----------------------------- */
 
   function renderNav() {
-    navEl.innerHTML = "";
+    navDrawerEl.innerHTML = "";
 
+    // 닫기 버튼
+    var closeBtn = makeEl("button", "nav-close-btn", "✕");
+    closeBtn.addEventListener("click", closeNav);
+    navDrawerEl.appendChild(closeBtn);
+
+    navDrawerEl.appendChild(makeEl("p", "nav-section-label", "주차별 학습"));
+
+    // 주차 버튼들
     window.QUIZ_DATA.weeks.forEach(function (week, idx) {
       var correct = countWeekCorrect(week);
       var total   = week.questions.length;
@@ -481,12 +515,14 @@
       btn.addEventListener("click", function () {
         currentView = { type: "week", weekIndex: idx };
         rerenderCurrentView();
+        closeNav();
         window.scrollTo({ top: 0 });
       });
-      navEl.appendChild(btn);
+      navDrawerEl.appendChild(btn);
     });
 
-    navEl.appendChild(makeEl("div", "nav-divider"));
+    navDrawerEl.appendChild(makeEl("div", "nav-divider"));
+    navDrawerEl.appendChild(makeEl("p", "nav-section-label", "특별 모드"));
 
     var wrongCount = getWrongQuestions().length;
     var reviewBtn = makeEl("button", "nav-btn nav-review", "오답 복습 (" + wrongCount + ")");
@@ -494,14 +530,20 @@
     reviewBtn.addEventListener("click", function () {
       currentView = { type: "review" };
       rerenderCurrentView();
+      closeNav();
       window.scrollTo({ top: 0 });
     });
-    navEl.appendChild(reviewBtn);
+    navDrawerEl.appendChild(reviewBtn);
 
     var sessionBtn = makeEl("button", "nav-btn nav-session", "퀵 세션");
     if (currentView.type === "session") sessionBtn.classList.add("is-active");
-    sessionBtn.addEventListener("click", openSessionPicker);
-    navEl.appendChild(sessionBtn);
+    sessionBtn.addEventListener("click", function () {
+      closeNav();
+      openSessionPicker();
+    });
+    navDrawerEl.appendChild(sessionBtn);
+
+    navDrawerEl.appendChild(makeEl("div", "nav-divider"));
 
     var resetBtn = makeEl("button", "nav-btn nav-reset", "진도 초기화");
     resetBtn.addEventListener("click", function () {
@@ -510,11 +552,12 @@
       window.ProgressStore.clear();
       progress = {};
       rerenderCurrentView();
+      closeNav();
     });
-    navEl.appendChild(resetBtn);
+    navDrawerEl.appendChild(resetBtn);
   }
 
-  /* ----------------------- 저장 상태 / Firebase 인증 UI ----------------------- */
+  /* ----------------------- 저장 상태 / 인증 UI ----------------------- */
 
   function renderStorageStatus() {
     if (window.ProgressStore.isUsingMemory()) {
@@ -528,20 +571,18 @@
   function renderAuthArea() {
     if (!authEl) return;
     authEl.innerHTML = "";
-
     if (!window.ProgressStore.isFirebaseConfigured()) return;
 
     var user = window.ProgressStore.currentUser();
     if (user) {
-      var info = makeEl("span", "auth-info", user.displayName || user.email);
-      var signOutBtn = makeEl("button", "auth-btn", "로그아웃");
-      signOutBtn.addEventListener("click", function () { window.ProgressStore.signOut(); });
-      authEl.appendChild(info);
-      authEl.appendChild(signOutBtn);
+      authEl.appendChild(makeEl("span", "auth-info", user.displayName || user.email));
+      var out = makeEl("button", "auth-btn", "로그아웃");
+      out.addEventListener("click", function () { window.ProgressStore.signOut(); });
+      authEl.appendChild(out);
     } else {
-      var signInBtn = makeEl("button", "auth-btn auth-signin", "Google로 로그인 (기기 간 동기화)");
-      signInBtn.addEventListener("click", function () { window.ProgressStore.signIn(); });
-      authEl.appendChild(signInBtn);
+      var inBtn = makeEl("button", "auth-btn auth-signin", "Google로 로그인 (기기 간 동기화)");
+      inBtn.addEventListener("click", function () { window.ProgressStore.signIn(); });
+      authEl.appendChild(inBtn);
     }
   }
 
@@ -559,14 +600,16 @@
     renderNav();
     rerenderCurrentView();
 
-    // Firebase 동기화 완료 후 진도 다시 로드
+    // 드로어 토글
+    navToggleEl.addEventListener("click", openNav);
+    navOverlayEl.addEventListener("click", closeNav);
+
+    // Firebase 동기화 완료 후
     window.ProgressStore._onSyncComplete = function () {
       progress = window.ProgressStore.load();
       rerenderCurrentView();
       renderAuthArea();
     };
-
-    // 인증 상태 변화 구독
     window.ProgressStore.onAuthStateChanged(function () {
       renderAuthArea();
     });
