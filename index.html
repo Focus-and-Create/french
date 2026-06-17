@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>프랑스어 문제집 · 1단계 A1→A2</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="app-header">
+      <h1>프랑스어 문제집</h1>
+      <p id="phase-title"></p>
+      <div id="auth-area" class="auth-area"></div>
+      <p id="storage-status" class="storage-status"></p>
+    </header>
+
+    <nav id="nav" class="nav" aria-label="주차 선택"></nav>
+    <main id="main"></main>
+  </div>
+
+  <!-- Firebase SDK (compat v9) -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+
+  <!-- 앱 스크립트 -->
+  <script src="firebase-config.js"></script>
+  <script src="data.js"></script>
+  <script src="grading.js"></script>
+  <script src="storage.js"></script>
+  <script>
+    // Firebase 설정이 완료된 후 초기화
+    window.ProgressStore._init();
+  </script>
+  <script src="app.js"></script>
+</body>
+</html>
